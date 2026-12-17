@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="WheelAlign">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0f1115">
+<title>WheelAlign</title>
+<style>
+  :root { color-scheme: dark; --bg:#0f1115; --card:#171a21; --line:#272c37; --fg:#e8eaf0; --mut:#8b93a5;
+          --acc:#4cc2ff; --ok:#3ecf8e; --warn:#f5a524; --bad:#ff5d5d;
+          --mono: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+  * { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.45 -apple-system, system-ui, sans-serif;
+         padding: calc(env(safe-area-inset-top) + 12px) calc(env(safe-area-inset-right) + 14px) calc(env(safe-area-inset-bottom) + 28px) calc(env(safe-area-inset-left) + 14px); }
+  button { font: 600 16px -apple-system, system-ui, sans-serif; min-height: 48px; padding: 10px 14px; border-radius: 12px;
+           border: 1px solid var(--line); background: #212632; color: var(--fg); }
+  button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+  button.primary { background: var(--acc); border-color: var(--acc); color: #06131c; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-top: 12px; }
+  .k { color: var(--mut); font-size: 13px; }
+  .note { color: var(--mut); font-size: 14px; }
+  .warn { color: var(--warn); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<!-- Start screen -->
+<section id="intro" class="card" style="margin-top:0">
+  <h1 style="margin:4px 0 6px;font-size:28px">WheelAlign</h1>
+  <p class="note">Measures camber, toe and caster with your iPhone's gyro. Strap the phone flat to a straight bar across the rim lip, with the screen facing out, and read the numbers off the screen.</p>
+  <button id="start" class="primary" style="width:100%;font-size:19px;margin-top:8px">Start</button>
+  <p id="startErr" class="warn"></p>
+</section>
+
+<div id="app" class="hidden">
+<!-- Live -->
+<style>
+  .head { display: flex; align-items: center; gap: 10px; }
+  .head h2 { margin: 0; font-size: 20px; flex: 1; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--warn); flex: none; }
+  .dot.ok { background: var(--ok); }
+  .live { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; margin-top: 8px; }
+  .big { font: 700 clamp(44px, 15vw, 84px)/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -1px; }
+  .seg { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 6px; margin-top: 12px; }
+  .seg button.on { background: var(--acc); border-color: var(--acc); color: #06131c; }
+  .acts { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; margin-top: 8px; }
+  .acts .wide { grid-column: 1 / -1; }
+  #msg { min-height: 22px; margin-top: 10px; }
+</style>
+<section class="card" style="margin-top:0">
+  <div class="head"><span id="dot" class="dot"></span><h2 id="liveTitle">Left front</h2><span id="steady" class="k">Settling…</span></div>
+  <div class="live">
+    <div><div class="k">Camber</div><div id="liveCamber" class="big">—</div></div>
+    <div><div class="k">Toe</div><div id="liveToe" class="big">—</div></div>
+  </div>
+  <div id="liveNote" class="note" style="margin-top:6px"></div>
+  <div class="seg" id="seg"></div>
+  <div class="acts">
+    <button id="bCapture" class="primary wide">Capture Left front</button>
+    <button id="bClL">Centerline: left side</button>
+    <button id="bClR">Centerline: right side</button>
+    <button id="bCaster" class="wide">Caster point 1</button>
+    <button id="bCasterX" class="wide hidden">Cancel caster sweep</button>
+  </div>
+  <div id="msg" class="note"></div>
+</section>
+
+<!-- Results -->
+<style>
+  .car { display: grid; grid-template-columns: minmax(0,1fr) 74px minmax(0,1fr); gap: 8px; margin-top: 8px; }
+  .wheel { background: #1c2029; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; font-size: 14px; }
+  .wheel.sel { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc) inset; }
+  .wheel b { display: block; margin-bottom: 2px; }
+  .wheel .r { display: flex; justify-content: space-between; gap: 4px; color: var(--mut); }
+  .wheel .r span:last-child { color: var(--fg); font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .body { grid-column: 2; grid-row: 1 / span 2; border: 2px solid var(--line); border-radius: 30px 30px 14px 14px;
+          display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 10px 2px; font-size: 11px; color: var(--mut); text-align: center; }
+  .tot { color: var(--fg); font-size: 12px; }
+  .tot b { display: block; font: 700 14px var(--mono); }
+</style>
+<section class="card">
+  <div class="head"><h2>Results</h2><span class="k">Tap a wheel to select it</span></div>
+  <div class="car">
+    <div class="wheel" data-w="LF" style="grid-column:1;grid-row:1"></div>
+    <div class="body"><span>FRONT</span><span id="totF" class="tot"></span><span id="totR" class="tot"></span><span>REAR</span></div>
+    <div class="wheel" data-w="RF" style="grid-column:3;grid-row:1"></div>
+    <div class="wheel" data-w="LR" style="grid-column:1;grid-row:2"></div>
+    <div class="wheel" data-w="RR" style="grid-column:3;grid-row:2"></div>
+  </div>
+  <p class="note">Camber + = top of tire leans out. Toe + = toe-in. Caster + = steering axis tilted rearward.</p>
+</section>
+
+<!-- Settings -->
+<style>
+  .set { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .set:first-of-type { border-top: 0; }
+  .set input[type=number], .set select { width: 96px; font: 16px var(--mono); background: #11141a; color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+  .set input[type=checkbox] { width: 26px; height: 26px; accent-color: var(--acc); }
+</style>
+<section class="card">
+  <div class="head"><h2>Settings</h2></div>
+  <label class="set"><span>Hands-off countdown before capture</span>
+    <select id="delay"><option value="0">Off</option><option value="2">2 s</option><option value="3">3 s</option><option value="5">5 s</option></select></label>
+  <label class="set"><span>Speak results aloud</span><input type="checkbox" id="speak"></label>
+  <label class="set"><span>Screen faces the wheel</span><input type="checkbox" id="flip"></label>
+  <label class="set"><span>Tire diameter (in)</span><input type="number" id="dia" min="15" max="45" step="0.5" inputmode="decimal"></label>
+  <div class="set"><span>Start a new heading reference</span><button id="bRezero">Reset gyro</button></div>
+  <div class="set"><span>Remove all measurements</span><button id="bClear" style="color:var(--bad)">Clear all</button></div>
+</section>
+
+<!-- Help -->
+<style>
+  details { margin-top: 12px; } summary { font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+  details li { margin: 8px 0; color: #cfd4df; }
+</style>
+<details class="card">
+  <summary>How to measure</summary>
+  <ol style="padding-left:20px;margin-top:0">
+    <li><b>Setup:</b> use level floor, with the wheels straight. Roll the car forward a metre so it settles. Strap the phone to a straight bar across the rim lip, not the tire bulge. If a case or camera bump stops it lying flat, mount it screen-in and turn on “Screen faces the wheel”.</li>
+    <li><b>Camber:</b> pick the wheel, tap Capture, and take your hands off. It captures after the countdown and beeps.</li>
+    <li><b>Total toe:</b> capture LF then RF (or LR then RR) without tapping Reset gyro in between. This needs no centerline.</li>
+    <li><b>Toe for each wheel:</b> first set a centerline. Hold the phone against something parallel to the car's centerline (a rear wheel with little toe, a string line, or a straightedge on the rocker panel) and tap the button for that side. While turning a tie rod, leave the phone on the wheel and watch the live Toe.</li>
+    <li><b>Caster:</b> with the phone on a front wheel, steer about 20° one way and capture point 1. Then steer about 20° the other way and capture point 2.</li>
+    <li><b>Drift:</b> the gyro heading slowly wanders. Finish within a few minutes, and set the centerline again after a break. Reloading the page or tapping Reset gyro starts a new heading.</li>
+    <li><b>Accuracy:</b> about ±0.1° camber and ±0.2–0.5° toe in good conditions. A sloped floor adds directly to camber. Check important results with a string line or a professional alignment.</li>
+  </ol>
+</details>
+</div>
+
+<!-- Countdown overlay -->
+<style>
+  #over { position: fixed; inset: 0; background: rgba(8,10,14,.88); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; z-index: 9; }
+  #over .n { font: 800 140px/1 var(--mono); color: var(--acc); }
+  #over.done .n { color: var(--ok); font-size: 90px; }
+</style>
+<div id="over" class="hidden"><div id="overN" class="n">3</div><div id="overT" style="font-size:20px">Hands off…</div></div>
+
+<script>
+{
+"use strict";
+const $ = (id) => document.getElementById(id);
+const D = Math.PI / 180;
+const WHEELS = ["LF", "RF", "LR", "RR"];
+const TITLE = { LF: "Left front", RF: "Right front", LR: "Left rear", RR: "Right rear" };
+const isLeft = (w) => w === "LF" || w === "LR";
+const isFront = (w) => w === "LF" || w === "RF";
+const wrap360 = (a) => ((a % 360) + 360) % 360;
+const wrap180 = (a) => { const r = wrap360(a); return r > 180 ? r - 360 : r; };
+const signed = (v, d = 2) => { let s = v.toFixed(d); if (/^-0(\.0*)?$/.test(s)) s = s.slice(1); return (parseFloat(s) > 0 ? "+" : "") + s; };
+const fmt = (v, d = 2) => v == null ? "—" : signed(v, d) + "°";
+
+// ------------------------------------------------------------ state
+const STORE = "wheelalign.phone.v1";
+const st = {
+  sel: "LF", flip: false, dia: 26, delay: 3, speak: true,
+  frame: 1, buf: [], live: null, smoothed: null, stable: false,
+  centerline: null, results: {}, casters: {}, casterPts: {}, msg: "", busy: false,
+};
+let yawOffset = 0;
+let minT = 0;          // captures only use readings taken after the tap (plus a moment for the jolt)
+try {
+  const s = JSON.parse(localStorage.getItem(STORE) || "{}");
+  for (const k of ["sel", "flip", "dia", "delay", "speak"]) if (k in s) st[k] = s[k];
+  if (s.results) st.casters = s.casters || {};   // only results without heading frames survive reload
+  if (s.results) for (const w of WHEELS) if (s.results[w]) st.results[w] = { ...s.results[w], frame: -1 };
+} catch (_) {}
+function save() {
+  try {
+    localStorage.setItem(STORE, JSON.stringify({ sel: st.sel, flip: st.flip, dia: st.dia, delay: st.delay, speak: st.speak,
+                                                 results: st.results, casters: st.casters }));
+  } catch (_) {}
+}
+st.frame = Math.floor(Math.random() * 1e9);
+
+// ------------------------------------------------------------ sensor
+// Screen normal (device +Z) in the W3C earth frame: third column of Rz(alpha)·Rx(beta)·Ry(gamma).
+function onOrientation(e) {
+  if (e.alpha == null || e.beta == null || e.gamma == null) return;
+  const ca = Math.cos(e.alpha * D), sa = Math.sin(e.alpha * D);
+  const cb = Math.cos(e.beta * D),  sb = Math.sin(e.beta * D);
+  const cg = Math.cos(e.gamma * D), sg = Math.sin(e.gamma * D);
+  const zx = cg * sa * sb + ca * sg, zy = sa * sg - ca * cg * sb, zz = cb * cg;
+  const r = {
+    t: performance.now(),
+    h: wrap360(Math.atan2(zx, zy) / D - yawOffset),
+    c: Math.asin(Math.max(-1, Math.min(1, -zz))) / D,   // + when the screen points below the horizon
+    ok: Math.hypot(zx, zy) > 0.2,
+  };
+  st.live = r;
+  if (!r.ok) { st.buf = []; return; }
+  st.buf.push(r);
+  const cutoff = r.t - 1000;
+  while (st.buf.length && st.buf[0].t < cutoff) st.buf.shift();
+}
+
+function recompute() {
+  const rs = minT ? st.buf.filter((r) => r.t >= minT) : st.buf;
+  if (!rs.length) { st.smoothed = null; st.stable = false; return; }
+  let sx = 0, sy = 0, sc = 0;
+  for (const r of rs) { sx += Math.cos(r.h * D); sy += Math.sin(r.h * D); sc += r.c; }
+  const raw = { heading: wrap360(Math.atan2(sy, sx) / D), camber: sc / rs.length };
+  st.smoothed = st.flip ? { heading: wrap360(raw.heading + 180), camber: -raw.camber } : raw;
+  let cmin = Infinity, cmax = -Infinity, hdev = 0;
+  for (const r of rs) { cmin = Math.min(cmin, r.c); cmax = Math.max(cmax, r.c); hdev = Math.max(hdev, Math.abs(wrap180(r.h - raw.heading))); }
+  st.stable = rs.length >= 8 && rs[rs.length - 1].t - rs[0].t >= 600 && cmax - cmin <= 0.2 && hdev <= 0.4;
+}
+
+// ------------------------------------------------------------ math
+function toeFrom(heading, frame, w) {
+  const cl = st.centerline;
+  if (!cl || cl.frame !== frame) return null;
+  const d = wrap180(heading - (isLeft(w) ? cl.heading - 90 : cl.heading + 90));
+  return isLeft(w) ? d : -d;
+}
+const toeOf = (w) => st.results[w] ? toeFrom(st.results[w].heading, st.results[w].frame, w) : null;
+const liveToe = () => st.smoothed ? toeFrom(st.smoothed.heading, st.frame, st.sel) : null;
+function totalToe(front) {
+  const l = st.results[front ? "LF" : "LR"], r = st.results[front ? "RF" : "RR"];
+  if (!l || !r || l.frame !== r.frame || l.frame === -1) return null;
+  return wrap180(l.heading + 180 - r.heading);
+}
+const toeIn = (deg) => st.dia * Math.sin(deg * D);
+
+// ------------------------------------------------------------ feedback
+let audio = null;
+function beep(ok = true) {
+  try {
+    if (!audio) return;
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = ok ? 1320 : 330; o.connect(g); g.connect(audio.destination);
+    const t = audio.currentTime; g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+    o.start(t); o.stop(t + 0.36);
+  } catch (_) {}
+}
+function tick() {
+  try {
+    if (!audio) return;
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = 880; o.connect(g); g.connect(audio.destination);
+    const t = audio.currentTime; g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+    o.start(t); o.stop(t + 0.09);
+  } catch (_) {}
+}
+function speak(text) {
+  if (!st.speak || !("speechSynthesis" in window)) return;
+  try {
+    const spoken = text.replace(/\+/g, "plus ").replace(/(\d)°/g, "$1 degrees").replace(/-(\d)/g, "minus $1");
+    speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(spoken));
+  } catch (_) {}
+}
+function say(m) { st.msg = m; render(); }
+
+// Countdown so the tap doesn't disturb the reading, then wait (up to 3 s) for a steady reading.
+function whenSteady(done) {
+  const t0 = Date.now();
+  const iv = setInterval(() => {
+    recompute();
+    if (st.stable || Date.now() - t0 > 3000) { clearInterval(iv); done(); }
+  }, 100);
+}
+function handsOff(action) {
+  if (st.busy) return;
+  st.busy = true;
+  minT = performance.now() + 300;
+  const over = $("over");
+  const finish = () => {
+    const ok = action();
+    over.className = "done"; $("overN").textContent = ok ? "✓" : "✕"; $("overT").textContent = ok ? "Captured" : "No reading";
+    setTimeout(() => { over.className = "hidden"; st.busy = false; }, 900);
+  };
+  const waitSteady = () => {
+    recompute();
+    if (st.stable) { finish(); return; }
+    over.className = ""; $("overN").textContent = "…"; $("overT").textContent = "Waiting for a steady reading";
+    whenSteady(finish);
+  };
+  let left = Number(st.delay) || 0;
+  if (!left) { waitSteady(); return; }
+  over.className = ""; $("overN").textContent = left; $("overT").textContent = "Hands off…"; tick();
+  const iv = setInterval(() => {
+    left--;
+    if (left > 0) { $("overN").textContent = left; tick(); return; }
+    clearInterval(iv); waitSteady();
+  }, 1000);
+}
+
+function current() {
+  recompute();
+  if (!st.smoothed || st.buf.length < 5) {
+    say("No usable reading. Stand the phone upright, flat against the wheel."); beep(false);
+    return null;
+  }
+  return { heading: st.smoothed.heading, camber: st.smoothed.camber, frame: st.frame };
+}
+
+// ------------------------------------------------------------ actions
+function captureWheel() {
+  const c = current(); if (!c) return false;
+  const w = st.sel; st.results[w] = c; save();
+  const toe = toeOf(w);
+  const text = `${TITLE[w]}: camber ${fmt(c.camber)}` + (toe != null ? `, toe ${fmt(toe)}` : "");
+  say(text + (st.stable ? "" : ". The reading wasn't fully steady, so consider capturing again.")); beep(); speak(text);
+  return true;
+}
+function captureCenterline(left) {
+  const c = current(); if (!c) return false;
+  st.centerline = { heading: wrap360(left ? c.heading + 90 : c.heading - 90), frame: c.frame };
+  say(`Centerline set from the ${left ? "left" : "right"} side.`); beep(); speak("Centerline set");
+  return true;
+}
+function captureCaster() {
+  const w = st.sel;
+  const c = current(); if (!c) return false;
+  const first = st.casterPts[w];
+  if (first && first.frame === c.frame) {
+    const sweep = wrap180(c.heading - first.heading);
+    if (Math.abs(sweep) < 10) { say(`Only ${Math.abs(sweep).toFixed(1)}° of steering between points. Turn about 20° each side of straight.`); beep(false); return false; }
+    st.casters[w] = (isLeft(w) ? 1 : -1) * (first.camber - c.camber) / (2 * Math.sin(sweep / 2 * D));
+    delete st.casterPts[w]; save();
+    const text = `${TITLE[w]} caster ${st.casters[w].toFixed(1)} degrees`;
+    say(`${text} (from a ${Math.abs(sweep).toFixed(0)}° sweep).`); beep(); speak(text);
+  } else {
+    st.casterPts[w] = c;
+    say("Caster point 1 saved. Steer about 20° the other way past straight, then capture point 2."); beep(); speak("Point one saved");
+  }
+  return true;
+}
+
+// ------------------------------------------------------------ render
+function render() {
+  recompute();
+  const live = st.live;
+  $("dot").className = "dot" + (st.stable ? " ok" : "");
+  $("steady").textContent = !live ? "No data" : !live.ok ? "Not upright" : st.stable ? "Steady" : "Settling…";
+  $("liveTitle").textContent = TITLE[st.sel];
+  $("liveCamber").textContent = st.smoothed ? signed(st.smoothed.camber) : "—";
+  const lt = liveToe();
+  $("liveToe").textContent = lt == null ? "—" : signed(lt);
+  let note = "", warn = false;
+  if (live && !live.ok) { note = "Stand the phone upright, flat against the wheel."; warn = true; }
+  else if (lt == null) note = st.centerline ? "The gyro was reset after the centerline was set. Set it again." : "Set a centerline to see toe for each wheel. Total toe works without it.";
+  $("liveNote").textContent = note; $("liveNote").className = "note" + (warn ? " warn" : "");
+
+  const seg = $("seg");
+  if (seg.dataset.sel !== st.sel) {
+    seg.dataset.sel = st.sel;
+    seg.innerHTML = WHEELS.map((w) => `<button data-w="${w}" class="${w === st.sel ? "on" : ""}">${w}</button>`).join("");
+  }
+  $("bCapture").textContent = "Capture " + TITLE[st.sel];
+  const pending = !!st.casterPts[st.sel];
+  $("bCaster").classList.toggle("hidden", !isFront(st.sel));
+  $("bCaster").textContent = pending ? "Caster point 2" : "Caster point 1";
+  $("bCasterX").classList.toggle("hidden", !(isFront(st.sel) && pending));
+  const clOk = st.centerline && st.centerline.frame === st.frame;
+  $("bClL").textContent = (clOk ? "✓ " : "") + "Centerline: left side";
+  $("bClR").textContent = (clOk ? "✓ " : "") + "Centerline: right side";
+  $("msg").textContent = st.msg;
+
+  for (const el of document.querySelectorAll(".wheel")) {
+    const w = el.dataset.w, r = st.results[w], toe = toeOf(w);
+    el.className = "wheel" + (w === st.sel ? " sel" : "");
+    el.innerHTML = `<b>${w}</b>
+      <div class="r"><span>Camber</span><span>${fmt(r ? r.camber : null)}</span></div>
+      <div class="r"><span>Toe</span><span>${fmt(toe)}</span></div>
+      ${toe != null ? `<div class="r"><span></span><span>${signed(toeIn(toe), 3)}″</span></div>` : ""}
+      ${isFront(w) ? `<div class="r"><span>Caster</span><span>${fmt(st.casters[w] ?? null, 1)}</span></div>` : ""}`;
+  }
+  for (const [front, id] of [[true, "totF"], [false, "totR"]]) {
+    const t = totalToe(front);
+    $(id).innerHTML = t == null ? "" : `Total toe<b>${signed(t)}°</b>${signed(toeIn(t), 3)}″<br>${signed(toeIn(t) * 25.4, 1)} mm`;
+  }
+}
+
+// ------------------------------------------------------------ wiring
+const select = (w) => { st.sel = w; save(); render(); };
+$("seg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) select(b.dataset.w); });
+document.querySelectorAll(".wheel").forEach((el) => el.addEventListener("click", () => select(el.dataset.w)));
+$("bCapture").onclick = () => handsOff(captureWheel);
+$("bClL").onclick = () => handsOff(() => captureCenterline(true));
+$("bClR").onclick = () => handsOff(() => captureCenterline(false));
+$("bCaster").onclick = () => handsOff(captureCaster);
+$("bCasterX").onclick = () => { delete st.casterPts[st.sel]; say("Caster sweep cancelled."); };
+$("bRezero").onclick = () => {
+  st.frame = Math.floor(Math.random() * 1e9); st.buf = []; st.casterPts = {};
+  if (st.live) yawOffset = wrap360(yawOffset + st.live.h);
+  say("Gyro reset. Set the centerline again before measuring toe.");
+};
+let clearArmed = false;
+$("bClear").onclick = () => {
+  if (!clearArmed) { clearArmed = true; $("bClear").textContent = "Tap again"; setTimeout(() => { clearArmed = false; $("bClear").textContent = "Clear all"; }, 3000); return; }
+  clearArmed = false; $("bClear").textContent = "Clear all";
+  st.results = {}; st.casters = {}; st.casterPts = {}; st.centerline = null; save(); say("All measurements cleared.");
+};
+$("delay").value = String(st.delay); $("speak").checked = st.speak; $("flip").checked = st.flip; $("dia").value = st.dia;
+$("delay").onchange = (e) => { st.delay = Number(e.target.value); save(); };
+$("speak").onchange = (e) => { st.speak = e.target.checked; save(); };
+$("flip").onchange = (e) => { st.flip = e.target.checked; save(); render(); };
+$("dia").oninput = (e) => { const v = parseFloat(e.target.value); if (v > 10 && v < 60) { st.dia = v; save(); render(); } };
+
+let wakeLock = null;
+async function keepAwake() { try { if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch (_) {} }
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !$("app").classList.contains("hidden")) keepAwake(); });
+
+$("start").onclick = async () => {
+  try {
+    if (!window.isSecureContext) throw new Error("This page has to be opened from an https:// address to read the gyro.");
+    if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+      const res = await DeviceOrientationEvent.requestPermission();
+      if (res !== "granted") throw new Error("Motion access was denied. Close this tab, open the page again, and tap Allow. If it still fails, check Settings → Apps → Safari → Motion & Orientation Access.");
+    }
+    // Unlock sound and speech while we have a tap.
+    try { audio = new (window.AudioContext || window.webkitAudioContext)(); await audio.resume(); } catch (_) {}
+    try { if ("speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance(" ")); } catch (_) {}
+    window.addEventListener("deviceorientation", onOrientation);
+    $("intro").classList.add("hidden"); $("app").classList.remove("hidden");
+    keepAwake();
+    setInterval(render, 100);
+    setTimeout(() => { if (!st.live) say("No motion data yet. This device may not have a gyro, or motion access is off."); }, 2500);
+    render();
+  } catch (err) {
+    $("startErr").textContent = err.message;
+  }
+};
+}
+</script>
+</body>
+</html>
